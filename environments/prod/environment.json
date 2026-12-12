@@ -1,0 +1,44 @@
+{
+  "location": "Central India",
+  "tags": {
+    "managed_by": "terraform",
+    "environment": "prod"
+  },
+  "resource_group": {
+    "mode": "create",
+    "name": "rg-prod-servers"
+  },
+  "network": {
+    "mode": "create",
+    "vnet_name": "vnet-prod-shared",
+    "address_space": [
+      "10.40.0.0/16"
+    ],
+    "vnet_resource_group_name": "",
+    "subnet": {
+      "mode": "create",
+      "name": "snet-servers",
+      "address_prefixes": [
+        "10.40.1.0/24"
+      ]
+    }
+  },
+  "nsg": {
+    "mode": "create",
+    "name": "nsg-prod-servers",
+    "resource_group_name": "",
+    "rules": [
+      {
+        "name": "AllowRDPFromAdmin",
+        "priority": 110,
+        "direction": "Inbound",
+        "access": "Allow",
+        "protocol": "Tcp",
+        "source_port_range": "*",
+        "destination_port_range": "3389",
+        "source_address_prefix": "YOUR_PUBLIC_IP/32",
+        "destination_address_prefix": "*"
+      }
+    ]
+  }
+}

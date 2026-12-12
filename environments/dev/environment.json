@@ -1,0 +1,45 @@
+{
+  "location": "Central India",
+  "tags": {
+    "managed_by": "terraform",
+    "environment": "dev",
+    "project": "azure-server-platform"
+  },
+  "resource_group": {
+    "mode": "create",
+    "name": "rg-dev-servers"
+  },
+  "network": {
+    "mode": "create",
+    "vnet_name": "vnet-dev-shared",
+    "address_space": [
+      "10.20.0.0/16"
+    ],
+    "vnet_resource_group_name": "",
+    "subnet": {
+      "mode": "create",
+      "name": "snet-servers",
+      "address_prefixes": [
+        "10.20.1.0/24"
+      ]
+    }
+  },
+  "nsg": {
+    "mode": "create",
+    "name": "nsg-dev-servers",
+    "resource_group_name": "",
+    "rules": [
+      {
+        "name": "AllowRDPFromAdmin",
+        "priority": 110,
+        "direction": "Inbound",
+        "access": "Allow",
+        "protocol": "Tcp",
+        "source_port_range": "*",
+        "destination_port_range": "3389",
+        "source_address_prefix": "YOUR_PUBLIC_IP/32",
+        "destination_address_prefix": "*"
+      }
+    ]
+  }
+}

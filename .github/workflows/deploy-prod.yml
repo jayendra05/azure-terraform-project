@@ -1,0 +1,68 @@
+name: Deploy prod
+on:
+  push:
+    branches: [prod]
+    paths: ['*.tf', 'modules/**', 'environments/prod/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    env:
+      TF_IN_AUTOMATION: true
+      TF_VAR_environment: prod
+      TF_VAR_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_tenant_id: ${{ secrets.AZURE_TENANT_ID }}
+      TF_VAR_vm_admin_password: ${{ secrets.VM_ADMIN_PASSWORD }}
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+      - run: terraform fmt -recursive
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend-config="resource_group_name=${{ secrets.TFSTATE_RESOURCE_GROUP }}" -backend-config="storage_account_name=${{ secrets.TFSTATE_STORAGE_ACCOUNT }}" -backend-config="container_name=${{ secrets.TFSTATE_CONTAINER }}" -backend-config="key=prod.tfstate" -backend-config="use_azuread_auth=true"
+      - run: terraform validate
+      - run: terraform plan -input=false -out=tfplan
+      - name: Render readable plan for review
+        run: terraform show -no-color tfplan > tfplan.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prod-approved-plan
+          path: |
+            tfplan
+            tfplan.txt
+          retention-days: 2
+  apply:
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: prod
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+      - uses: actions/download-artifact@v4
+        with:
+          name: prod-approved-plan
+          path: ./plan-artifact
+      - name: Authenticate and apply exact reviewed plan
+        env:
+          TF_IN_AUTOMATION: true
+          TF_VAR_environment: prod
+          TF_VAR_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          TF_VAR_tenant_id: ${{ secrets.AZURE_TENANT_ID }}
+          TF_VAR_vm_admin_password: ${{ secrets.VM_ADMIN_PASSWORD }}
+          ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          ARM_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          terraform init -backend-config="resource_group_name=${{ secrets.TFSTATE_RESOURCE_GROUP }}" -backend-config="storage_account_name=${{ secrets.TFSTATE_STORAGE_ACCOUNT }}" -backend-config="container_name=${{ secrets.TFSTATE_CONTAINER }}" -backend-config="key=prod.tfstate" -backend-config="use_azuread_auth=true"
+          terraform apply -input=false -auto-approve ./plan-artifact/tfplan
