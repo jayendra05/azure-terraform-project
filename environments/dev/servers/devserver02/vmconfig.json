@@ -20,7 +20,7 @@
   },
   "data_disks": {
     "datadisk1": {
-      "size_gb": 50,
+      "size_gb": 60,
       "lun": 1,
       "storage_account_type": "Standard_LRS",
       "caching": "None",
