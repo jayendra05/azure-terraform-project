@@ -263,3 +263,50 @@ The JSON `drive_letter` is intent/documentation, not an Azure disk property. Azu
 ## 13. Provider version
 
 The starter pins AzureRM to `~> 5.16` (allows 5.x releases from 5.16 onward, but not 6.x). Check the [AzureRM provider registry](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs) before intentionally upgrading. Commit `.terraform.lock.hcl` after the first successful `terraform init`.
+
+
+## Professional GitHub Actions pipeline
+
+The workflows in `.github/workflows/` are:
+
+- `terraform-ci.yml`: formatting, backend-free initialization, validation and Checkov scan on feature branches and pull requests.
+- `terraform-pr-plan.yml`: produces an advisory plan for PR review. It does not apply infrastructure.
+- `terraform-deploy.yml`: after a merge/push to `dev`, `staging` or `prod`, creates a fresh saved plan, waits at the GitHub Environment gate, then applies that exact plan artifact.
+- `terraform-destroy.yml`: manual, environment-gated destroy with a second confirmation string.
+
+### Required GitHub Actions secrets
+
+Configure these repository secrets (or equivalent secrets available to the plan job):
+
+- `AZURE_CLIENT_ID`
+- `AZURE_CLIENT_SECRET`
+- `AZURE_TENANT_ID`
+- `AZURE_SUBSCRIPTION_ID`
+- `VM_ADMIN_PASSWORD`
+- `TFSTATE_RESOURCE_GROUP`
+- `TFSTATE_STORAGE_ACCOUNT`
+- `TFSTATE_CONTAINER` (normally `tfstate`)
+
+The service principal needs permission to provision the target resources and `Storage Blob Data Contributor` on the Terraform state storage account/container. The backend uses Azure AD data-plane authentication (`use_azuread_auth=true`).
+
+### Configure GitHub Environments
+
+Create environments named `dev`, `staging`, and `prod` under Settings → Environments. Configure required reviewers for `staging` and `prod`; leave `dev` without required reviewers for automatic deployment. Protect the `staging` and `prod` branches and require PR review/status checks. Do not place production credentials in unrestricted repository secrets if production requires a separate identity; adapt the workflow to use environment-scoped credentials and ensure the plan job has access without bypassing your approval policy.
+
+### Important plan/apply behaviour
+
+The PR plan is informational. After merge, the deployment workflow calculates a new plan against the merged commit, stores the binary plan as an artifact, and applies that same artifact after the environment gate. This avoids applying a stale PR plan. If state changes make the saved plan stale, Terraform will fail rather than silently create a new plan.
+
+### Data disks
+
+The Terraform root creates and attaches managed data disks using the LUN configured in each server's `vmconfig.json`. `Standard_LRS` means Standard HDD. The sample configuration includes drive-letter intent, but the current Terraform resources only create and attach the Azure disks; Windows still needs a guest-side initialization/formatting step before the volumes appear in File Explorer. Use the supplied `scripts/Initialize-DataDisks.ps1` from an elevated PowerShell session after validating LUN mapping on the selected Windows image. It skips disks that are already initialized and does not format existing volumes.
+
+### Before first deployment
+
+1. Create the remote state storage account and container before running Terraform.
+2. Verify quota and VM SKU availability in the target Azure region.
+3. Review each environment JSON; the sample NSG rules are empty by default (no inbound RDP exposure).
+4. Run `terraform fmt -check -recursive`, `terraform init -backend=false`, and `terraform validate` locally.
+5. Confirm the service principal roles and GitHub Environment protections.
+
+This starter is a template, not a guarantee of successful deployment in your subscription. It has not been applied to your Azure tenant. Review all plans, quotas, network exposure, costs and provider compatibility before deployment.

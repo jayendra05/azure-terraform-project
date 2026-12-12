@@ -2,7 +2,7 @@
   "vm": {
     "name": "devserver01",
     "computer_name": "devserver01",
-    "size": "Standard_B2ats_v2",
+    "size": "Standard_D2s_v5",
     "admin_username": "azureadmin"
   },
   "image": {
@@ -22,16 +22,16 @@
     "datadisk1": {
       "size_gb": 50,
       "lun": 1,
-      "storage_account_type": "Premium_LRS",
+      "storage_account_type": "Standard_LRS",
       "caching": "None",
-      "drive_letter": "D"
+      "drive_letter": "F"
     },
     "datadisk2": {
       "size_gb": 50,
       "lun": 2,
-      "storage_account_type": "Premium_LRS",
+      "storage_account_type": "Standard_LRS",
       "caching": "None",
-      "drive_letter": "E"
+      "drive_letter": "G"
     }
   }
 }

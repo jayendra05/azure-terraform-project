@@ -1,0 +1,136 @@
+name: Terraform Deployment
+
+on:
+  push:
+    branches: [dev, staging, prod]
+    paths:
+      - '**/*.tf'
+      - 'modules/**'
+      - 'environments/**'
+      - '.github/workflows/**'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to deploy
+        type: choice
+        required: true
+        options: [dev, staging, prod]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: terraform-deploy-${{ github.event_name == 'workflow_dispatch' && inputs.environment || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.select.outputs.environment }}
+    steps:
+      - id: select
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            ENVIRONMENT="${{ inputs.environment }}"
+          else
+            ENVIRONMENT="${GITHUB_REF_NAME}"
+          fi
+          case "$ENVIRONMENT" in dev|staging|prod) ;; *) echo "Invalid environment"; exit 1 ;; esac
+          echo "environment=$ENVIRONMENT" >> "$GITHUB_OUTPUT"
+
+  plan:
+    needs: prepare
+    runs-on: ubuntu-latest
+    env:
+      TF_IN_AUTOMATION: 'true'
+      TF_INPUT: 'false'
+      TF_VAR_environment: ${{ needs.prepare.outputs.environment }}
+      TF_VAR_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_tenant_id: ${{ secrets.AZURE_TENANT_ID }}
+      TF_VAR_vm_admin_password: ${{ secrets.VM_ADMIN_PASSWORD }}
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+      - name: Terraform format check
+        run: terraform fmt -check -recursive
+      - name: Initialize backend
+        run: |
+          terraform init -input=false \
+            -backend-config="resource_group_name=${{ secrets.TFSTATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ secrets.TFSTATE_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=${{ secrets.TFSTATE_CONTAINER }}" \
+            -backend-config="key=${{ needs.prepare.outputs.environment }}.tfstate" \
+            -backend-config="use_azuread_auth=true"
+      - name: Validate
+        run: terraform validate -no-color
+      - name: Create deployment plan
+        run: terraform plan -input=false -no-color -out=tfplan
+      - name: Render plan summary
+        run: terraform show -no-color tfplan > tfplan.txt
+      - name: Upload exact plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-plan-${{ needs.prepare.outputs.environment }}-${{ github.run_id }}
+          path: |
+            tfplan
+            tfplan.txt
+          retention-days: 2
+      - name: Publish plan summary
+        run: |
+          {
+            echo '## Deployment plan: ${{ needs.prepare.outputs.environment }}'
+            echo 'The following saved plan will be applied after the environment gate.'
+            echo '```'
+            head -c 60000 tfplan.txt
+            echo
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  apply:
+    needs: [prepare, plan]
+    runs-on: ubuntu-latest
+    environment: ${{ needs.prepare.outputs.environment }}
+    env:
+      TF_IN_AUTOMATION: 'true'
+      TF_INPUT: 'false'
+      TF_VAR_environment: ${{ needs.prepare.outputs.environment }}
+      TF_VAR_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_tenant_id: ${{ secrets.AZURE_TENANT_ID }}
+      TF_VAR_vm_admin_password: ${{ secrets.VM_ADMIN_PASSWORD }}
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+      - name: Download exact saved plan
+        uses: actions/download-artifact@v4
+        with:
+          name: terraform-plan-${{ needs.prepare.outputs.environment }}-${{ github.run_id }}
+          path: plan-artifact
+      - name: Initialize same remote backend
+        run: |
+          terraform init -input=false \
+            -backend-config="resource_group_name=${{ secrets.TFSTATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ secrets.TFSTATE_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=${{ secrets.TFSTATE_CONTAINER }}" \
+            -backend-config="key=${{ needs.prepare.outputs.environment }}.tfstate" \
+            -backend-config="use_azuread_auth=true"
+      - name: Apply reviewed plan
+        run: terraform apply -input=false -auto-approve plan-artifact/tfplan
+      - name: Deployment outputs
+        run: terraform output -no-color

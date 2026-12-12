@@ -1,0 +1,73 @@
+name: Terraform PR Plan
+
+on:
+  pull_request:
+    branches: [dev, staging, prod]
+    paths:
+      - '**/*.tf'
+      - 'modules/**'
+      - 'environments/**'
+      - '.github/workflows/**'
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: terraform-pr-${{ github.event.pull_request.base.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Plan ${{ github.event.pull_request.base.ref }}
+    runs-on: ubuntu-latest
+    env:
+      TF_IN_AUTOMATION: 'true'
+      TF_INPUT: 'false'
+      TF_VAR_environment: ${{ github.event.pull_request.base.ref }}
+      TF_VAR_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_tenant_id: ${{ secrets.AZURE_TENANT_ID }}
+      TF_VAR_vm_admin_password: ${{ secrets.VM_ADMIN_PASSWORD }}
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+      - name: Terraform format check
+        run: terraform fmt -check -recursive
+      - name: Initialize remote backend
+        run: |
+          terraform init -input=false \
+            -backend-config="resource_group_name=${{ secrets.TFSTATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ secrets.TFSTATE_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=${{ secrets.TFSTATE_CONTAINER }}" \
+            -backend-config="key=${{ github.event.pull_request.base.ref }}.tfstate" \
+            -backend-config="use_azuread_auth=true"
+      - name: Validate
+        run: terraform validate -no-color
+      - name: Create plan
+        run: terraform plan -input=false -no-color -out=tfplan
+      - name: Create readable plan
+        run: terraform show -no-color tfplan > tfplan.txt
+      - name: Upload plan for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-plan-${{ github.event.pull_request.number }}
+          path: tfplan.txt
+          retention-days: 7
+      - name: Add plan summary to job
+        run: |
+          {
+            echo '## Terraform plan'
+            echo 'Environment: `${{ github.event.pull_request.base.ref }}`'
+            echo 'The plan is advisory. Deployment creates a fresh plan after merge and applies that exact saved plan after environment approval.'
+            echo '```'
+            head -c 60000 tfplan.txt
+            echo
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
