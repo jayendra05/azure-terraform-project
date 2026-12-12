@@ -263,4 +263,3 @@ The JSON `drive_letter` is intent/documentation, not an Azure disk property. Azu
 ## 13. Provider version
 
 The starter pins AzureRM to `~> 5.16` (allows 5.x releases from 5.16 onward, but not 6.x). Check the [AzureRM provider registry](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs) before intentionally upgrading. Commit `.terraform.lock.hcl` after the first successful `terraform init`.
-# azure-terraform-project
