@@ -1,40 +1,91 @@
-# Run inside the Windows VM from an elevated PowerShell session.
-# The JSON data_disks entries define LUN and desired drive_letter.
-param(
-  [Parameter(Mandatory=$true)][string]$ConfigPath
-)
-$config = Get-Content -Raw -Path $ConfigPath | ConvertFrom-Json
 
-# Win32_DiskDrive.SCSITargetId reports the SCSI target/LUN for Azure data disks.
-# Confirm this mapping on your selected Azure image before using unattended.
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$ConfigPath
+)
+
+$ErrorActionPreference = "Stop"
+
+if (-not (Test-Path -LiteralPath $ConfigPath)) {
+    throw "Configuration file not found: $ConfigPath"
+}
+
+$config = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json
+
+if (-not $config.data_disks) {
+    throw "No data_disks section found in the JSON configuration."
+}
+
+# Refresh Windows disk information.
+Update-HostStorageCache
+Start-Sleep -Seconds 5
+
 $physicalDisks = Get-CimInstance Win32_DiskDrive
-$allDisks = Get-Disk
+$windowsDisks = Get-Disk
 
 foreach ($entry in $config.data_disks.PSObject.Properties) {
-  $diskConfig = $entry.Value
-  $lun = [int]$diskConfig.lun
-  $letter = [string]$diskConfig.drive_letter
-  $physical = $physicalDisks | Where-Object { [int]$_.SCSITargetId -eq $lun } | Select-Object -First 1
 
-  if (-not $physical) {
-    Write-Warning "Could not map LUN $lun to a Windows disk. No changes made for this disk."
-    continue
-  }
+    $diskName = $entry.Name
+    $diskConfig = $entry.Value
 
-  $disk = $allDisks | Where-Object { $_.Number -eq [int]$physical.Index } | Select-Object -First 1
-  if (-not $disk) {
-    Write-Warning "Windows disk index $($physical.Index) for LUN $lun was not found."
-    continue
-  }
+    $lun = [int]$diskConfig.lun
+    $driveLetter = ([string]$diskConfig.drive_letter).Trim().TrimEnd(':').ToUpper()
 
-  if ($disk.IsOffline) { Set-Disk -Number $disk.Number -IsOffline $false }
-  if ($disk.IsReadOnly) { Set-Disk -Number $disk.Number -IsReadOnly $false }
+    Write-Host "`nProcessing $diskName (LUN $lun, drive ${driveLetter}:)" -ForegroundColor Cyan
 
-  if ($disk.PartitionStyle -eq "RAW") {
-    Initialize-Disk -Number $disk.Number -PartitionStyle GPT -PassThru |
-      New-Partition -UseMaximumSize -DriveLetter $letter |
-      Format-Volume -FileSystem NTFS -NewFileSystemLabel $entry.Name -Confirm:$false
-  } else {
-    Write-Host "Disk number $($disk.Number) for LUN $lun is already initialized; skipping."
-  }
+    # Azure data disk LUN maps to SCSILogicalUnit.
+    $physical = @(
+        $physicalDisks | Where-Object {
+            $_.SCSILogicalUnit -eq $lun
+        }
+    )
+
+    if ($physical.Count -ne 1) {
+        Write-Warning "Expected one disk for LUN $lun but found $($physical.Count). Skipping."
+        continue
+    }
+
+    $diskNumber = [int]$physical[0].Index
+    $disk = Get-Disk -Number $diskNumber -ErrorAction SilentlyContinue
+
+    if (-not $disk) {
+        Write-Warning "Windows disk number $diskNumber was not found. Skipping."
+        continue
+    }
+
+    # Never initialize or format an existing partitioned disk.
+    if ($disk.PartitionStyle -ne "RAW") {
+        Write-Warning "Disk $diskNumber is already initialized ($($disk.PartitionStyle)). No formatting performed."
+        continue
+    }
+
+    if (Get-Volume -DriveLetter $driveLetter -ErrorAction SilentlyContinue) {
+        Write-Warning "Drive letter ${driveLetter}: is already in use. Skipping."
+        continue
+    }
+
+    if ($disk.IsOffline) {
+        Set-Disk -Number $diskNumber -IsOffline $false
+    }
+
+    if ($disk.IsReadOnly) {
+        Set-Disk -Number $diskNumber -IsReadOnly $false
+    }
+
+    Initialize-Disk -Number $diskNumber -PartitionStyle GPT
+
+    $partition = New-Partition `
+        -DiskNumber $diskNumber `
+        -UseMaximumSize `
+        -DriveLetter $driveLetter
+
+    Format-Volume `
+        -Partition $partition `
+        -FileSystem NTFS `
+        -NewFileSystemLabel $diskName `
+        -Confirm:$false
+
+    Write-Host "Successfully initialized $diskName as ${driveLetter}:" -ForegroundColor Green
 }
+
+Write-Host "`nDisk initialization script completed." -ForegroundColor Green
