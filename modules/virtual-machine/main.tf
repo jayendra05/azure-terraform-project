@@ -1,13 +1,13 @@
 resource "azurerm_windows_virtual_machine" "this" {
-  name                = var.vm_name
-  computer_name       = var.computer_name
-  resource_group_name = var.resource_group_name
-  location            = var.location
-  size                = var.vm_size
-  admin_username      = var.admin_username
-  admin_password      = var.admin_password
+  name                  = var.vm_name
+  computer_name         = var.computer_name
+  resource_group_name   = var.resource_group_name
+  location              = var.location
+  size                  = var.vm_size
+  admin_username        = var.admin_username
+  admin_password        = var.admin_password
   network_interface_ids = [var.network_interface_id]
-  provision_vm_agent  = true
+  provision_vm_agent    = true
 
   os_disk {
     name                 = var.os_disk_name
