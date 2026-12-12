@@ -25,13 +25,6 @@
       "storage_account_type": "Standard_LRS",
       "caching": "None",
       "drive_letter": "F"
-    },
-    "datadisk2": {
-      "size_gb": 50,
-      "lun": 2,
-      "storage_account_type": "Standard_LRS",
-      "caching": "None",
-      "drive_letter": "G"
     }
   }
 }
