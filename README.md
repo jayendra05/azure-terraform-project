@@ -133,7 +133,32 @@ The backend key identifies the state file. Use a different key for each environm
 
 If you want to validate without a configured backend, use `terraform init -backend=false`, then `terraform validate`.
 
-## 6. Add another server
+
+## 6. Windows data-disk initialization (automatic)
+
+For Windows servers, Terraform creates each managed disk and its attachment first. The `azurerm_virtual_machine_extension.windows_data_disk_init` resource then runs `scripts/Initialize-DataDisks.ps1` through Azure Custom Script Extension. The script and that server's `data_disks` configuration are embedded in the extension command; no public script URL or manual RDP execution is required.
+
+The script maps the configured Azure LUN to Windows `SCSILogicalUnit`, brings an offline disk online, initializes a RAW disk as GPT, creates an NTFS volume, and assigns the configured drive letter. It is designed to be repeatable: it does not format disks that already contain partitions. If the desired drive letter is occupied by another disk, it stops with an error rather than overwriting anything.
+
+Example `vmconfig.json`:
+
+```json
+"data_disks": {
+  "datadisk1": { "size_gb": 50, "lun": 1, "storage_account_type": "Standard_LRS", "caching": "None", "drive_letter": "F" },
+  "datadisk2": { "size_gb": 50, "lun": 2, "storage_account_type": "Standard_LRS", "caching": "None", "drive_letter": "G" }
+}
+```
+
+After adding this extension to an already deployed VM, run `terraform plan -var="environment=dev"` and inspect the plan. Applying it adds/updates the VM extension; it does not intentionally recreate the VM or managed disks. Check the extension status in Azure Portal → VM → Extensions + applications → `<vm>-initialize-data-disks`. Windows guest formatting applies only to new RAW disks or empty disks with no partitions. Back up data before making disk-layout changes.
+
+To inspect Windows disk-to-LUN mapping manually, run elevated PowerShell:
+
+```powershell
+Get-CimInstance Win32_DiskDrive | Format-Table Index, Model, SCSILogicalUnit, Size
+Get-Disk | Format-Table Number, OperationalStatus, PartitionStyle, IsOffline, Size
+```
+
+## 7. Add another server
 
 Create a new directory and copy/edit the JSON:
 
@@ -188,7 +213,7 @@ terraform import 'module.resource_group[0].azurerm_resource_group.this' '/subscr
 
 For an existing resource you only want to consume, prefer `mode: existing` and a data source. Do not both data-source and create the same resource.
 
-## 8. GitHub setup
+## 10. GitHub setup
 
 Create a GitHub repository, then:
 
@@ -228,7 +253,7 @@ The apply jobs also declare the `dev`, `staging`, or `prod` GitHub Environment. 
 
 Configure the GitHub `dev`, `staging`, and `prod` environments under Settings -> Environments. Add required reviewers to staging/prod. The workflow's `environment: staging` or `environment: prod` pauses the apply job until approval. The dev workflow has no reviewer requirement by default, so it applies after merge; add reviewers if your policy requires them.
 
-## 9. Workflows and exact-plan guarantee
+## 11. Workflows and exact-plan guarantee
 
 - `feature-plan.yml`: feature branch push -> fmt, init, validate, plan; no apply.
 - `pr-validation.yml`: PR -> fmt, validate, and plan; no apply.
