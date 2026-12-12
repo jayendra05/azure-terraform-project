@@ -28,18 +28,6 @@
     "mode": "create",
     "name": "nsg-dev-servers",
     "resource_group_name": "",
-    "rules": [
-      {
-        "name": "AllowRDPFromAdmin",
-        "priority": 110,
-        "direction": "Inbound",
-        "access": "Allow",
-        "protocol": "Tcp",
-        "source_port_range": "*",
-        "destination_port_range": "3389",
-        "source_address_prefix": "YOUR_PUBLIC_IP/32",
-        "destination_address_prefix": "*"
-      }
-    ]
+    "rules": []
   }
 }
