@@ -2,7 +2,7 @@
   "vm": {
     "name": "devserver01",
     "computer_name": "devserver01",
-    "size": "Standard_D2s_v5",
+    "size": "Standard_B2ats_v2",
     "admin_username": "azureadmin"
   },
   "image": {
