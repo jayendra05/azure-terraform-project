@@ -46,6 +46,10 @@ module "subnet" {
   resource_group_name  = local.vnet_rg
   virtual_network_name = local.vnet_name
   address_prefixes     = local.environment_config.network.subnet.address_prefixes
+
+  # The subnet resource uses the VNet name (a string), so Terraform cannot
+  # infer that the VNet module must finish first.
+  depends_on = [module.virtual_network]
 }
 
 data "azurerm_subnet" "existing" {
